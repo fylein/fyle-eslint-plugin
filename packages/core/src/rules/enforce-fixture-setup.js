@@ -9,192 +9,12 @@ const createRule = ESLintUtils.RuleCreator(
 const RULE_NAME = 'enforce-fixture-setup';
 const FIXTURE_FILE_NAME = 'fixture.yml';
 const SPEC_FILE_PATTERN = /\.spec\.[cm]?[jt]sx?$/u;
-const FIXTURE_SETUP_ALLOW_PATTERN = /fixture-setup-allow:\s*\S/u;
-const REPORT_STATES = new Set(['draft', 'submitted', 'sent_back', 'approved', 'processing', 'paid']);
-const COMPLETE_EXPENSE_STATES = new Set(['complete']);
+const SETUP_SERVICE_NAME_PATTERN = /Service$/u;
+const SETUP_MUTATION_METHOD_PATTERN = /^(?:bulkCreate|create|update|change|enroll)(?:[A-Z].*)?$/u;
 
-const alwaysSupported = () => true;
-
-function hasLiteralArgumentValue(node, argumentIndex, supportedValues) {
-  const argument = node.arguments[argumentIndex];
-  return argument?.type === 'Literal' && supportedValues.has(argument.value);
-}
-
-const serviceDefinitions = {
-  ReportsService: {
-    modules: new Set(['reports-service']),
-    methods: {
-      bulkCreate: {
-        fixturePath: 'employees[].reports',
-        isSupported: (node) => hasLiteralArgumentValue(node, 1, REPORT_STATES),
-      },
-      bulkCreateForUsers: {
-        fixturePath: 'employees[].reports',
-        isSupported: (node) => hasLiteralArgumentValue(node, 1, REPORT_STATES),
-      },
-    },
-  },
-  ExpensesService: {
-    modules: new Set(['expenses-service']),
-    methods: {
-      createReimbursableExpenses: {
-        fixturePath: 'employees[].unreported_expenses or employees[].reports[].expenses',
-        isSupported: (node) => hasLiteralArgumentValue(node, 1, COMPLETE_EXPENSE_STATES),
-      },
-    },
-  },
-  PolicyService: {
-    modules: new Set(['policy-service']),
-    methods: {
-      createFlaggingPolicy: {
-        fixturePath: 'policies[]',
-        isSupported: alwaysSupported,
-      },
-    },
-  },
-  CorporateCardService: {
-    modules: new Set(['corporate-card.service']),
-    methods: {
-      createVisaRTFCard: {
-        fixturePath: 'corporate_cards[]',
-        isSupported: alwaysSupported,
-      },
-      createMastercardRTFCard: {
-        fixturePath: 'corporate_cards[]',
-        isSupported: alwaysSupported,
-      },
-      enrollCorporateCard: {
-        fixturePath: 'corporate_cards[]',
-        isSupported: alwaysSupported,
-      },
-    },
-  },
-  CategoriesService: {
-    modules: new Set(['categories.service']),
-    methods: {
-      createCategory: {
-        fixturePath: 'categories[]',
-        isSupported: alwaysSupported,
-      },
-    },
-  },
-  SubscriptionsService: {
-    modules: new Set(['subscriptions.service']),
-    methods: {
-      changePlanToBusiness: {
-        fixturePath: 'subscription.plan',
-        isSupported: alwaysSupported,
-      },
-    },
-  },
-  OrgSettingsService: {
-    modules: new Set(['org-settings-service']),
-    methods: {
-      updateOrgSettings: {
-        fixturePath: 'org_settings',
-        isSupported: alwaysSupported,
-      },
-    },
-  },
-  ExpenseFieldsService: {
-    modules: new Set(['expense-fields.service']),
-    methods: {
-      createExpenseField: {
-        fixturePath: 'expense_fields[]',
-        isSupported: alwaysSupported,
-      },
-    },
-  },
-  CostCentersService: {
-    modules: new Set(['cost-centers.service']),
-    methods: {
-      createCostCenter: {
-        fixturePath: 'cost_centers[]',
-        isSupported: alwaysSupported,
-      },
-    },
-  },
-  ProjectsService: {
-    modules: new Set(['projects.service', 'projects-service']),
-    methods: {
-      createProject: {
-        fixturePath: 'projects[]',
-        isSupported: alwaysSupported,
-      },
-    },
-  },
-  TaxService: {
-    modules: new Set(['tax.service']),
-    methods: {
-      createTaxGroup: {
-        fixturePath: 'tax_groups[]',
-        isSupported: alwaysSupported,
-      },
-    },
-  },
-  PerDiemService: {
-    modules: new Set(['per-diem.service']),
-    methods: {
-      createPerDiemRate: {
-        fixturePath: 'per_diem_rates[]',
-        isSupported: alwaysSupported,
-      },
-    },
-  },
-  AutomateReportSubmissionService: {
-    modules: new Set(['automate-report-submission-service']),
-    methods: {
-      createSchedule: {
-        fixturePath: 'report_submission_schedules[]',
-        isSupported: alwaysSupported,
-      },
-    },
-  },
-  MileageService: {
-    modules: new Set(['mileage.service']),
-    methods: {
-      createMileageRate: {
-        fixturePath: 'mileage_rates[]',
-        isSupported: alwaysSupported,
-      },
-    },
-  },
-  RecurrencesService: {
-    modules: new Set(['recurrences.service']),
-    methods: {
-      createRecurringExpense: {
-        fixturePath: 'recurring_expenses[]',
-        isSupported: alwaysSupported,
-      },
-    },
-  },
-  AdvancesService: {
-    modules: new Set(['advances.service']),
-    methods: {
-      createAdvanceRequests: {
-        fixturePath: 'advance_requests[]',
-        isSupported: alwaysSupported,
-      },
-    },
-  },
-  ExpenseRulesService: {
-    modules: new Set(['expense-rules.service']),
-    methods: {
-      createExpenseRule: {
-        fixturePath: 'expense_rules[]',
-        isSupported: alwaysSupported,
-      },
-    },
-  },
-};
-
-function normalizeModuleName(importSource) {
+function isCommonSetupImport(importSource) {
   const normalizedSource = importSource.replaceAll('\\', '/');
-  if (!/(?:^|\/)common\/setup\//u.test(normalizedSource)) {
-    return null;
-  }
-
-  return path.posix.basename(normalizedSource).replace(/\.[cm]?[jt]s$/u, '');
+  return /(?:^|\/)common\/setup(?:\/|$)/u.test(normalizedSource);
 }
 
 function unwrapExpression(node) {
@@ -210,6 +30,7 @@ function unwrapExpression(node) {
       current.type === 'ChainExpression' ||
       current.type === 'TSAsExpression' ||
       current.type === 'TSNonNullExpression' ||
+      current.type === 'TSSatisfiesExpression' ||
       current.type === 'TSTypeAssertion'
     ) {
       current = current.expression;
@@ -230,10 +51,6 @@ function isStaticValue(node) {
 
   if (value.type === 'Literal') {
     return true;
-  }
-
-  if (value.type === 'Identifier') {
-    return value.name === 'undefined';
   }
 
   if (value.type === 'TemplateLiteral') {
@@ -273,6 +90,7 @@ function getUnusedExpressionStatement(node) {
       current.parent.type === 'ChainExpression' ||
       current.parent.type === 'TSAsExpression' ||
       current.parent.type === 'TSNonNullExpression' ||
+      current.parent.type === 'TSSatisfiesExpression' ||
       current.parent.type === 'TSTypeAssertion')
   ) {
     current = current.parent;
@@ -281,19 +99,23 @@ function getUnusedExpressionStatement(node) {
   return current.parent?.type === 'ExpressionStatement' ? current.parent : null;
 }
 
+function isSetupMutationMethod(methodName) {
+  return SETUP_MUTATION_METHOD_PATTERN.test(methodName) && !methodName.includes('FromFixture');
+}
+
 export default createRule({
   name: RULE_NAME,
   meta: {
     type: 'problem',
     docs: {
-      description: 'Require fixture.yml for E2E specs and prevent straightforward fixture-backed runtime setup',
+      description: 'Require fixture.yml for E2E specs and flag straightforward runtime setup by convention',
     },
     schema: [],
     messages: {
       missingFixture:
         'E2E spec "{{specFile}}" must have a sibling {{fixtureFile}}. Fixtures are resolved from the spec directory.',
       useFixture:
-        '{{serviceName}}.{{methodName}}() has fixture support at "{{fixturePath}}" and its result is unused. Move this prerequisite setup to fixture.yml, or add an adjacent "fixture-setup-allow: <reason>" comment when runtime creation is intentional.',
+        '{{serviceName}}.{{methodName}}() looks like static runtime setup and its result is unused. Move it to fixture.yml when supported, or use a standard ESLint disable comment with a reason when runtime setup is intentional.',
     },
   },
   defaultOptions: [],
@@ -303,7 +125,6 @@ export default createRule({
       return {};
     }
 
-    const sourceCode = context.sourceCode ?? context.getSourceCode();
     const importedServiceClasses = new Map();
     const serviceInstances = new Map();
 
@@ -311,6 +132,10 @@ export default createRule({
       const expression = unwrapExpression(initializer);
       if (!expression) {
         return null;
+      }
+
+      if (expression.type === 'Identifier') {
+        return serviceInstances.get(expression.name) ?? null;
       }
 
       if (expression.type === 'NewExpression' && expression.callee.type === 'Identifier') {
@@ -342,13 +167,6 @@ export default createRule({
       }
     }
 
-    function hasFixtureSetupAllowComment(statement) {
-      return sourceCode.getCommentsBefore(statement).some((comment) => {
-        const isAdjacent = statement.loc && comment.loc && statement.loc.start.line - comment.loc.end.line <= 1;
-        return isAdjacent && FIXTURE_SETUP_ALLOW_PATTERN.test(comment.value);
-      });
-    }
-
     return {
       Program(node) {
         const fixturePath = path.join(path.dirname(filename), FIXTURE_FILE_NAME);
@@ -365,12 +183,7 @@ export default createRule({
       },
 
       ImportDeclaration(node) {
-        if (typeof node.source.value !== 'string') {
-          return;
-        }
-
-        const moduleName = normalizeModuleName(node.source.value);
-        if (!moduleName) {
+        if (typeof node.source.value !== 'string' || !isCommonSetupImport(node.source.value)) {
           return;
         }
 
@@ -380,8 +193,7 @@ export default createRule({
           }
 
           const serviceName = specifier.imported.name;
-          const definition = serviceDefinitions[serviceName];
-          if (definition?.modules.has(moduleName)) {
+          if (SETUP_SERVICE_NAME_PATTERN.test(serviceName)) {
             importedServiceClasses.set(specifier.local.name, serviceName);
           }
         }
@@ -413,13 +225,12 @@ export default createRule({
         }
 
         const methodName = node.callee.property.name;
-        const methodDefinition = serviceDefinitions[serviceName].methods[methodName];
-        if (!methodDefinition || !methodDefinition.isSupported(node)) {
+        if (!isSetupMutationMethod(methodName)) {
           return;
         }
 
         const statement = getUnusedExpressionStatement(node);
-        if (!statement || !node.arguments.every(isStaticValue) || hasFixtureSetupAllowComment(statement)) {
+        if (!statement || !node.arguments.every(isStaticValue)) {
           return;
         }
 
@@ -429,7 +240,6 @@ export default createRule({
           data: {
             serviceName,
             methodName,
-            fixturePath: methodDefinition.fixturePath,
           },
         });
       },

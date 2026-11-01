@@ -1,82 +1,82 @@
 # Custom ESLint rule: `enforce-fixture-setup`
 
-Require every E2E spec to have a sibling `fixture.yml` and prevent straightforward prerequisite data from being created at runtime when the resource is supported by fixtures.
+Require every E2E spec to have a sibling `fixture.yml` and flag straightforward runtime setup that should be reviewed for migration to that fixture.
 
 ## What the rule checks
 
-For files whose name matches `*.spec.ts`, `*.spec.js`, or their JSX/module variants, the rule:
+For files whose name matches `*.spec.ts`, `*.spec.js`, or their JSX/module variants, the rule checks that `fixture.yml` exists in the same directory as the spec.
 
-1. Checks for `fixture.yml` in the same directory as the spec.
-2. Tracks supported service classes imported from `common/setup`.
-3. Tracks service instances created with `Service.init(account)` or `new Service(account)`.
-4. Reports supported creation methods when the result is unused and every argument is statically representable in YAML.
+```text
+e2e/spender/add_expense/
+├── add-expense.spec.ts
+└── fixture.yml
+```
 
-The rule does not edit `fixture.yml`. Moving setup can affect counts, totals, ordering, and every sibling spec that shares the fixture, so migration requires review.
+It also reports a runtime setup call when all of these conditions are met:
 
-## Supported runtime setup
+- the service class is imported from `common/setup` and its imported name ends in `Service`;
+- the service instance was created with `Service.init(...)` or `new Service(...)`, including variables aliased from that instance;
+- the method follows a common setup-mutation convention: `create*`, `bulkCreate*`, `update*`, `change*`, or `enroll*`;
+- every argument is a static literal, array, or object without spreads or variable references;
+- the return value is unused.
 
-| Service method                                             | Fixture destination                             |
-| ---------------------------------------------------------- | ----------------------------------------------- |
-| `ReportsService.bulkCreate*`                               | `employees[].reports`                           |
-| `ExpensesService.createReimbursableExpenses`               | Employee unreported expenses or report expenses |
-| `PolicyService.createFlaggingPolicy`                       | `policies[]`                                    |
-| `CorporateCardService.create*Card` / `enrollCorporateCard` | `corporate_cards[]`                             |
-| `CategoriesService.createCategory`                         | `categories[]`                                  |
-| `SubscriptionsService.changePlanToBusiness`                | `subscription.plan`                             |
-| `OrgSettingsService.updateOrgSettings`                     | `org_settings`                                  |
-| `ExpenseFieldsService.createExpenseField`                  | `expense_fields[]`                              |
-| `CostCentersService.createCostCenter`                      | `cost_centers[]`                                |
-| `ProjectsService.createProject`                            | `projects[]`                                    |
-| `TaxService.createTaxGroup`                                | `tax_groups[]`                                  |
-| `PerDiemService.createPerDiemRate`                         | `per_diem_rates[]`                              |
-| `AutomateReportSubmissionService.createSchedule`           | `report_submission_schedules[]`                 |
-| `MileageService.createMileageRate`                         | `mileage_rates[]`                               |
-| `RecurrencesService.createRecurringExpense`                | `recurring_expenses[]`                          |
-| `AdvancesService.createAdvanceRequests`                    | `advance_requests[]`                            |
-| `ExpenseRulesService.createExpenseRule`                    | `expense_rules[]`                               |
+Methods containing `FromFixture` are excluded because they already represent fixture-backed setup.
 
-Only `complete` reimbursable expense creation and fixture-supported report states are reported. Raw unassigned card transactions and other unsupported operations are not reported.
+This is convention-based rather than a catalog of exact service and method names. Renaming `createCategory` to `createExpenseCategory`, for example, remains covered. A rename that abandons the `*Service` or mutation-prefix conventions is intentionally outside the rule.
+
+## Why the rule is conservative
+
+Whether a setup call can move to `fixture.yml` depends on more than its name. Runtime creation can be intentional when:
+
+- the returned resource or ID is used by later test steps;
+- resource creation is the behavior under test;
+- the fixture does not support the required resource or state;
+- values are dynamic or depend on earlier setup;
+- adding the resource to a shared fixture would change sibling-test counts, ordering, totals, or behavior.
+
+The unused-result and static-argument checks automatically exclude the first and fourth kinds of code in most cases. When a reported call must remain at runtime, use the standard ESLint suppression syntax and state the reason:
+
+```ts
+// eslint-disable-next-line @fyle/enforce-fixture-setup -- policy creation is the behavior under test
+await policyService.createPolicy('Policy created by this test');
+```
 
 ## Incorrect
 
-```ts
-import { PolicyService } from '../../../common/setup/policy-service';
+Missing fixture:
 
-test.beforeEach(async ({ account }) => {
-  const policyService = await PolicyService.init(account);
-  await policyService.createFlaggingPolicy(100);
-});
+```text
+e2e/spender/add_expense/
+└── add-expense.spec.ts
 ```
 
-Move the prerequisite into the sibling fixture:
+Straightforward runtime setup:
+
+```ts
+import { CategoriesService } from '../../../common/setup/categories.service';
+
+const categoriesService = await CategoriesService.init(account);
+await categoriesService.createCategory('Food');
+```
+
+## Correct
+
+```text
+e2e/spender/add_expense/
+├── add-expense.spec.ts
+└── fixture.yml
+```
 
 ```yaml
-policies:
-  - maxAmount: 100
+categories:
+  - name: Food
 ```
 
-## Correct when the returned resource is needed
-
-Calls whose result is consumed are not reported:
+Calls that need their result or dynamic input are not reported:
 
 ```ts
-const corporateCard = await corporateCardService.createVisaRTFCard('4111111111111111');
-await expensesService.createUnassignedTransaction(corporateCard.id);
-```
-
-## Correct when runtime creation is intentional
-
-Add an adjacent comment with a non-empty reason when creation is the behavior being tested:
-
-```ts
-// fixture-setup-allow: policy creation is the behavior under test
-await policyService.createFlaggingPolicy(100);
-```
-
-Dynamic calls are also left alone because their values cannot be represented safely by an ESLint fix:
-
-```ts
-await policyService.createFlaggingPolicy(data.maxAmount);
+const category = await categoriesService.createCategory('Food');
+await categoriesService.createCategory(data.categoryName);
 ```
 
 ## Usage
@@ -97,4 +97,4 @@ export default [
 ];
 ```
 
-The rule checks the filesystem while linting a spec. If a lint processor filters unchanged TypeScript files, add a separate full-repository CI check to ensure deleting only a `fixture.yml` cannot bypass the rule.
+The rule checks the filesystem while linting a spec. If a lint processor filters unchanged TypeScript files, add a separate full-repository CI check so deleting only a `fixture.yml` cannot bypass the rule.
