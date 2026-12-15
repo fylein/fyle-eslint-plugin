@@ -4,6 +4,7 @@ packages:
 # Security: transitive dependency pins.
 # https://pnpm.io/settings#overrides
 overrides:
+  minimatch: "11.0.10"
   yaml: "2.8.3"
   "js-yaml@<3.15.2": "3.15.2"
   "js-yaml@>=4.0.0 <4.3.2": "4.3.2"
